@@ -26,6 +26,18 @@ function isValidPath(path: string): boolean {
   return true;
 }
 
+/**
+ * Says that Stellar Expert has no answer, as a 200 that the CDN keeps for ten minutes. The CDN stores
+ * no 402 or 502, so with those every visitor ran this function again to hear the same refusal. The
+ * client reads `fallback` and hides the section.
+ */
+function unavailable(error: string) {
+  return NextResponse.json(
+    { error, fallback: true },
+    { headers: { "Cache-Control": "public, max-age=60, s-maxage=600" } }
+  );
+}
+
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
   const path = searchParams.get("path");
@@ -44,24 +56,24 @@ export async function GET(request: NextRequest) {
   }
 
   try {
-    const url = `https://stellar.expert/api/${path}`;
+    const url = `https://api.stellar.expert/${path}`;
     const response = await fetch(url, {
       headers: { Accept: "application/json" },
       signal: AbortSignal.timeout(10_000),
     });
 
     if (!response.ok) {
-      return NextResponse.json(
-        { error: `Stellar Expert returned ${response.status}`, fallback: true },
-        { status: response.status }
-      );
+      return unavailable(`Stellar Expert returned ${response.status}`);
     }
 
     const data = await response.json();
     return NextResponse.json(data, {
-      headers: { "Cache-Control": "public, max-age=300" },
+      // The CDN answers repeated questions for an hour, so they do not run this function again.
+      headers: {
+        "Cache-Control": "public, max-age=300, s-maxage=3600, stale-while-revalidate=86400",
+      },
     });
   } catch {
-    return NextResponse.json({ error: "Failed to fetch data", fallback: true }, { status: 502 });
+    return unavailable("Failed to fetch data");
   }
 }
