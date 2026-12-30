@@ -3,7 +3,7 @@
 import { createNavigation } from "next-intl/navigation";
 import { locales, defaultLocale } from "./config";
 import { useParams } from "next/navigation";
-import { forwardRef, type ComponentProps } from "react";
+import { forwardRef, useState, type ComponentProps } from "react";
 
 const VALID_NETWORKS = ["mainnet", "testnet", "futurenet"] as const;
 
@@ -29,14 +29,35 @@ export function useNetworkPrefix(): string {
  * Link component that auto-prefixes href with the current network segment.
  * Drop-in replacement for next-intl's Link --- existing href values like
  * "/tx/abc" become "/public/tx/abc" automatically.
+ *
+ * Next.js prefetches every link in the viewport by default. The navigation and the live lists hold
+ * dozens of links to pages rendered on demand, so one visit became about 30 requests. A link here
+ * is prefetched only once somebody points at it or focuses it.
  */
 export const Link = forwardRef<HTMLAnchorElement, ComponentProps<typeof nav.Link>>(
-  function NetworkLink({ href, ...props }, ref) {
+  function NetworkLink({ href, onMouseEnter, onFocus, ...props }, ref) {
     const prefix = useNetworkPrefix();
+    const [intent, setIntent] = useState(false);
 
     const prefixedHref = typeof href === "string" ? `${prefix}${href}` : href;
 
-    return <nav.Link ref={ref} href={prefixedHref} suppressHydrationWarning {...props} />;
+    return (
+      <nav.Link
+        ref={ref}
+        href={prefixedHref}
+        prefetch={intent ? undefined : false}
+        onMouseEnter={(event) => {
+          setIntent(true);
+          onMouseEnter?.(event);
+        }}
+        onFocus={(event) => {
+          setIntent(true);
+          onFocus?.(event);
+        }}
+        suppressHydrationWarning
+        {...props}
+      />
+    );
   }
 );
 

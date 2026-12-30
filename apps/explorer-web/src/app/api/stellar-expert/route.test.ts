@@ -5,7 +5,7 @@
  *  - Valid requests (happy path, response forwarding, Cache-Control header)
  *  - Path allow-list validation (valid paths, invalid paths, path traversal)
  *  - Rate limiting  (60 req/min per IP; resets after window; per-IP isolation)
- *  - Upstream errors (non-2xx, network failure / fetch throw)
+ *  - Upstream errors (non-2xx, network failure / fetch throw), answered with a cached fallback
  *  - Missing query parameter
  *
  * Implementation note:
@@ -285,7 +285,7 @@ describe("GET /api/stellar-expert – valid request", () => {
 
     expect(fetchSpy).toHaveBeenCalledOnce();
     const calledUrl: string = fetchSpy.mock.calls[0][0] as string;
-    expect(calledUrl).toBe(`https://stellar.expert/api/${VALID_PATH}`);
+    expect(calledUrl).toBe(`https://api.stellar.expert/${VALID_PATH}`);
   });
 
   it("sets Cache-Control to 5 minutes on success", async () => {
@@ -294,6 +294,7 @@ describe("GET /api/stellar-expert – valid request", () => {
 
     const res = await GET(makeStellarExpertRequest(VALID_PATH));
     expect(res.headers.get("Cache-Control")).toContain("max-age=300");
+    expect(res.headers.get("Cache-Control")).toContain("s-maxage=3600");
   });
 
   it("uses 'unknown' IP when x-forwarded-for header is absent", async () => {
@@ -322,44 +323,48 @@ describe("GET /api/stellar-expert – upstream errors", () => {
     vi.unstubAllGlobals();
   });
 
-  it("propagates the upstream HTTP status on non-2xx responses", async () => {
+  it("answers with a fallback that the CDN keeps when upstream refuses", async () => {
     stubFetchError(503);
     const { GET } = await import("./route");
 
     const res = await GET(makeStellarExpertRequest(VALID_PATH));
-    expect(res.status).toBe(503);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Cache-Control")).toContain("s-maxage=600");
     const body = await res.json();
     expect(body.error).toMatch(/503/);
     expect(body.fallback).toBe(true);
   });
 
-  it("propagates 404 from upstream", async () => {
+  it("says which status upstream gave", async () => {
     stubFetchError(404);
     const { GET } = await import("./route");
 
     const res = await GET(makeStellarExpertRequest(VALID_PATH));
-    expect(res.status).toBe(404);
+    expect(res.status).toBe(200);
     const body = await res.json();
+    expect(body.error).toMatch(/404/);
     expect(body.fallback).toBe(true);
   });
 
-  it("returns 502 with fallback flag when fetch throws a network error", async () => {
+  it("answers with a fallback when fetch throws a network error", async () => {
     stubFetchThrows(new TypeError("network failure"));
     const { GET } = await import("./route");
 
     const res = await GET(makeStellarExpertRequest(VALID_PATH));
-    expect(res.status).toBe(502);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Cache-Control")).toContain("s-maxage=600");
     const body = await res.json();
     expect(body.error).toMatch(/failed to fetch/i);
     expect(body.fallback).toBe(true);
   });
 
-  it("returns 502 with fallback flag when the request times out", async () => {
+  it("answers with a fallback when the request times out", async () => {
     stubFetchThrows(new DOMException("The operation was aborted.", "AbortError"));
     const { GET } = await import("./route");
 
     const res = await GET(makeStellarExpertRequest(VALID_PATH));
-    expect(res.status).toBe(502);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Cache-Control")).toContain("s-maxage=600");
     const body = await res.json();
     expect(body.fallback).toBe(true);
   });
