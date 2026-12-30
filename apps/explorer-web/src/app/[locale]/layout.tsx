@@ -3,7 +3,6 @@ import { Geist, Geist_Mono } from "next/font/google";
 import { NextIntlClientProvider } from "next-intl";
 import { getMessages, setRequestLocale, getTranslations } from "next-intl/server";
 import { notFound } from "next/navigation";
-import { Analytics } from "@vercel/analytics/next";
 import Script from "next/script";
 import { Providers } from "@/lib/providers";
 import { locales, type Locale } from "@/i18n/config";
@@ -110,7 +109,6 @@ export default async function LocaleLayout({
         <NextIntlClientProvider locale={locale} messages={messages}>
           <Providers>{children}</Providers>
         </NextIntlClientProvider>
-        <Analytics />
         {process.env.NEXT_PUBLIC_UMAMI_WEBSITE_ID ? (
           <Script
             defer
